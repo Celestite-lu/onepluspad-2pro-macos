@@ -326,6 +326,16 @@ template <Arithmetic function> Value arithmetic(const Call &c) {
     return {c.t.fit(function(c.b(), operands), c.call.getType())};
 }
 
+Value multiplyAdd(const Call &c) {
+    auto *b = c.b();
+    auto *t = c.call.getType();
+    if (!isBfloat(t)) return {c.t.fit(nir_ffma_weak(b, c.def(0), c.def(1), c.def(2)), t)};
+    // NIR's 16-bit arithmetic takes halves. llvm.fmuladd allows rounding the product before adding.
+    Exact exact(b);
+    nir_def *product = floatToBfloat(b, nir_fmul(b, bfloatToFloat(b, c.def(0)), bfloatToFloat(b, c.def(1))));
+    return {floatToBfloat(b, nir_fadd(b, bfloatToFloat(b, product), bfloatToFloat(b, c.def(2))))};
+}
+
 // ---- threads that run together
 
 nir_def *lane(nir_builder *b) { return nir_load_subgroup_invocation(b); }
@@ -663,7 +673,7 @@ const std::unordered_map<std::string_view, Emit> &table() {
         {"fmin", N(nir_fmin(b, x[0], x[1]))}, {"fmax", N(nir_fmax(b, x[0], x[1]))}, {"minnum", N(nir_fmin(b, x[0], x[1]))}, {"maxnum", N(nir_fmax(b, x[0], x[1]))},
         {"fmin3", N(nir_fmin(b, nir_fmin(b, x[0], x[1]), x[2]))}, {"fmax3", N(nir_fmax(b, nir_fmax(b, x[0], x[1]), x[2]))},
         {"fmedian3", N(median(b, x, nir_fmin, nir_fmax))}, {"clamp", N(nir_fmin(b, nir_fmax(b, x[0], x[1]), x[2]))}, {"mix", A(nir_flrp(b, x[0], x[1], x[2]))},
-        {"fma", A(nir_ffma_weak(b, x[0], x[1], x[2]))}, {"fmuladd", A(nir_ffma_weak(b, x[0], x[1], x[2]))}, {"dot", A(nir_fdot(b, x[0], x[1]))},
+        {"fma", A(nir_ffma_weak(b, x[0], x[1], x[2]))}, {"fmuladd", multiplyAdd}, {"dot", A(nir_fdot(b, x[0], x[1]))},
         {"sincos", sineAndCosine}, {"frexp", fractionAndExponent},
         {"mad", A(nir_ffma_weak(b, x[0], x[1], x[2]))}, {"hypot", A(hypotenuse(b, x[0], x[1]))}, {"cbrt", A(nir_copysign(b, nir_fpow(b, nir_fabs(b, x[0]), like(b, x[0], 1.0 / 3)), x[0]))},
         {"pown", A(integralPower(b, x[0], x[1]))}, {"rootn", A(root(b, x[0], x[1]))}, {"remainder", A(remainder(b, x[0], x[1]))},

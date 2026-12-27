@@ -253,6 +253,18 @@ class Builtins(unittest.TestCase):
     def test_arithmetic(self):
         self.check(CASES)
 
+    def test_bfloat_multiply_add(self):
+        # The bits of 1 * 1 + 3, two halfway sums rounding in opposite directions, and -2 * 3 + 7.
+        rows = [(0x3f80, 0x3f80, 0x4040, 0x4080), (0x3f80, 0x3f80, 0x3b80, 0x3f80),
+                (0x3f81, 0x3f80, 0x3b80, 0x3f82), (0xc000, 0x4040, 0x40e0, 0x3f80)]
+        for bits, t, suffix in [('i16', 'bfloat', 'bf16'), ('<2 x i16>', '<2 x bfloat>', 'v2bf16')]:
+            with self.subTest(t):
+                body = '\n'.join(f'%a{n} = bitcast {bits} %x{n} to {t}' for n in range(3))
+                body += f'\n%v = call {t} @llvm.fmuladd.{suffix}({t} %a0, {t} %a1, {t} %a2)\n%r0 = bitcast {t} %v to {bits}'
+                columns = [list(c) if bits == 'i16' else [c[:2], c[2:]] for c in zip(*rows)]
+                got, = self.evaluate(body, [bits] * 3, [bits], columns[:3], f'declare {t} @llvm.fmuladd.{suffix}({t}, {t}, {t})')
+                self.assertEqual(got, columns[3])
+
     def test_as_exact_as_metal_promises(self):
         for name, (rows, expected, limit) in PRECISE.items():
             with self.subTest(name):
