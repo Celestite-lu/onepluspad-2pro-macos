@@ -250,6 +250,53 @@ class Builtins(unittest.TestCase):
                 for row, g in zip(zip(*(air.unpack(t, air.pack(t, column)) for t, column in zip(inputs, zip(*rows)))), got):
                     self.assertClose(g, expected(*row), tolerance, f'{name}{row}')
 
+    def test_bfloat_arithmetic(self):
+        # Both signs of five, with two as the right operand.
+        for op, want in [('fadd', [0x40e0, 0xc040]), ('fsub', [0x4040, 0xc0e0]), ('fmul', [0x4120, 0xc120]),
+                         ('fdiv', [0x4020, 0xc020]), ('fdiv arcp', [0x4020, 0xc020]), ('frem', [0x3f80, 0xbf80])]:
+            with self.subTest(op=op):
+                got, = self.evaluate(f'''%a = bitcast i16 %x0 to bfloat
+%b = bitcast i16 %x1 to bfloat
+%v = {op} bfloat %a, %b
+%r0 = bitcast bfloat %v to i16''', ['i16', 'i16'], ['i16'], [[0x40a0, 0xc0a0], [0x4000, 0x4000]])
+                self.assertEqual([v & 0xffff for v in got], want)
+
+    def test_bfloat_exact_multiples(self):
+        # The quotient of equal operands can round just below one with a reciprocal multiply.
+        values = list(range(0x3f80, 0x4000))
+        got, = self.evaluate('''%a = bitcast i16 %x0 to bfloat
+%b = bitcast i16 %x1 to bfloat
+%v = frem bfloat %a, %b
+%r0 = bitcast bfloat %v to i16''', ['i16', 'i16'], ['i16'], [values + [0xc080, 0x7f40], values + [0x4000, 0x7ec0]])
+        self.assertEqual([v & 0xffff for v in got], [0] * len(values) + [0x8000, 0])
+
+    def test_bfloat_remainders(self):
+        # Largest exponent difference, subnormal divisor, signed zero, infinities and invalid operands.
+        words, floats = '<2 x i16>', '<2 x bfloat>'
+        got, = self.evaluate(f'''%a = bitcast {words} %x0 to {floats}
+%b = bitcast {words} %x1 to {floats}
+%v = frem {floats} %a, %b
+%r0 = bitcast {floats} %v to {words}''', [words, words], [words],
+            [[(0x7f00, 5), (0x8000, 0x4040), (0x7f80, 0x7fc0), (0, 0x3f80)],
+             [(3, 2), (0x4000, 0x7f80), (0x4000, 2), (0, 0x7fc1)]])
+        self.assertEqual(got[:2], [(1, 1), (-32768, 0x4040)])
+        for row in got[2:]:
+            for word in row:
+                self.assertGreater(word & 0x7fff, 0x7f80)
+
+    def test_bfloat_vector(self):
+        # 0x7e00 is finite in bfloat and NaN in half. The two halfway sums round in opposite directions.
+        sums, greater, unordered = self.evaluate('''%a = bitcast <2 x i16> %x0 to <2 x bfloat>
+%b = bitcast <2 x i16> %x1 to <2 x bfloat>
+%v = fadd <2 x bfloat> %a, %b
+%r0 = bitcast <2 x bfloat> %v to <2 x i16>
+%r1 = fcmp ogt <2 x bfloat> %a, %b
+%r2 = fcmp uno <2 x bfloat> %a, %b''', ['<2 x i16>'] * 2, ['<2 x i16>', '<2 x i1>', '<2 x i1>'],
+            [[(0x7e00, 0x7fc0), (0x3f80, 0x3f81)], [(0x3f80, 0x3f80), (0x3b80, 0x3b80)]])
+        self.assertEqual(greater[0], (1, 0))
+        self.assertEqual(unordered[0], (0, 1))
+        self.assertEqual(sums[1], (0x3f80, 0x3f82))
+
     def test_arithmetic(self):
         self.check(CASES)
 
