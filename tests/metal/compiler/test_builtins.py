@@ -263,6 +263,21 @@ class Builtins(unittest.TestCase):
                 worst = max((abs(g - expected(*row)) / 2.0 ** (max(math.frexp(expected(*row))[1], -125) - 24), row, g) for row, g in zip(zip(*(air.unpack(F, air.pack(F, c)) for c in columns)), got))
                 self.assertLessEqual(worst[0], limit, worst)
 
+    def test_half_fmod(self):
+        # 2050 - 3 * 683 loses one in half. The last quotient exceeds the precision of single.
+        columns = [[2050, -2050, -6, 65504, 65504], [3, -3, 2, 0.5, 1029 * 2**-23]]
+        expected = [math.fmod(x, y) for x, y in zip(*columns)]
+        for expression in ['call half @air.fmod.f16(half %x0, half %x1)', 'frem half %x0, %x1']:
+            with self.subTest(expression=expression):
+                got, = self.evaluate('%r0 = ' + expression, [H, H], [H], columns, 'declare half @air.fmod.f16(half, half)')
+                self.assertEqual(air.pack(H, got), air.pack(H, expected))
+
+    def test_half_fmod_vector(self):
+        v = '<2 x half>'
+        body = f'%r0 = call {v} @air.fmod.v2f16({v} %x0, {v} %x1)'
+        got, = self.evaluate(body, [v, v], [v], [[(1, 10)], [(0.1, 0.3)]], f'declare {v} @air.fmod.v2f16({v}, {v})')
+        self.assertEqual(got, [(2**-12, 0.098388671875)])
+
     def test_division_across_exponents(self):
         """By numbers so large that the hardware takes their reciprocal for zero, and so small that a product loses its last places."""
         small, large = 2.0 ** -126, float.fromhex('0x1.fffffep127')

@@ -85,6 +85,14 @@ nir_def *remainder(nir_builder *b, nir_def *x, nir_def *y) {
     return nir_ior(b, nir_bcsel(b, nir_flt(b, n, d), n, rest), signOf(b, x));
 }
 
+nir_def *halfRemainder(nir_builder *b, nir_def *x, nir_def *y) {
+    Exact exact(b);
+    // Finite half magnitudes are below 2^16 and nonzero ones at least 2^-24. Reduce in two steps so each quotient is below 2^20.
+    nir_def *d = nir_f2f32(b, y);
+    nir_def *rest = remainder(b, nir_f2f32(b, x), nir_fmul_imm(b, d, 0x1p20));
+    return nir_f2f16_rtne(b, remainder(b, rest, d));
+}
+
 nir_def *exponential(nir_builder *b, nir_def *x) {
     Exact exact(b);
     return power(b, x, M_E, 0x1.62ep-1);

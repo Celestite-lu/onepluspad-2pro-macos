@@ -319,6 +319,14 @@ nir_def *packFields(nir_builder *b, nir_def *x, std::initializer_list<Field> fie
 constexpr std::initializer_list<Field> bytes4 = {{0, 8}, {8, 8}, {16, 8}, {24, 8}}, words2 = {{0, 16}, {16, 16}}, tens = {{0, 10}, {10, 10}, {20, 10}, {30, 2}},
                                        r5g6b5 = {{0, 5}, {5, 6}, {11, 5}};
 
+Value fmod(const Call &c) {
+    auto *b = c.b();
+    auto *t = c.call.getType();
+    nir_def *x = c.def(0), *y = c.def(1);
+    if (t->getScalarType()->isHalfTy()) return {precise::halfRemainder(b, x, y)};
+    return {c.t.fit(nir_fsub(b, x, nir_fmul(b, y, nir_ftrunc(b, nir_fdiv(b, x, y)))), t)};
+}
+
 template <Arithmetic function> Value arithmetic(const Call &c) {
     nir_def *operands[4] = {};
     for (unsigned i = 0; i < std::min(c.count(), 4u); ++i)
@@ -658,7 +666,7 @@ const std::unordered_map<std::string_view, Emit> &table() {
         {"sinh", A(hyperbolicSine(b, x[0], exponential(b, nir_fabs(b, x[0]))))}, {"cosh", A(hyperbolicCosine(b, exponential(b, nir_fabs(b, x[0]))))},
         {"tanh", A(hyperbolicTangent(b, x[0]))}, {"asinh", A(inverseHyperbolicSine(b, x[0]))},
         {"acosh", A(inverseHyperbolicCosine(b, x[0]))}, {"atanh", A(inverseHyperbolicTangent(b, x[0]))},
-        {"pow", A(power(b, x[0], x[1], nir_fpow(b, nir_fabs(b, x[0]), x[1])))}, {"powr", A(nir_fpow(b, x[0], x[1]))}, {"fmod", A(nir_fsub(b, x[0], nir_fmul(b, x[1], nir_ftrunc(b, nir_fdiv(b, x[0], x[1])))))},
+        {"pow", A(power(b, x[0], x[1], nir_fpow(b, nir_fabs(b, x[0]), x[1])))}, {"powr", A(nir_fpow(b, x[0], x[1]))}, {"fmod", fmod},
         {"fdim", A(nir_fmax(b, nir_fsub(b, x[0], x[1]), like(b, x[0], 0)))}, {"copysign", A(nir_copysign(b, x[0], x[1]))}, {"ldexp", A(nir_ldexp(b, x[0], x[1]))},
         {"fmin", N(nir_fmin(b, x[0], x[1]))}, {"fmax", N(nir_fmax(b, x[0], x[1]))}, {"minnum", N(nir_fmin(b, x[0], x[1]))}, {"maxnum", N(nir_fmax(b, x[0], x[1]))},
         {"fmin3", N(nir_fmin(b, nir_fmin(b, x[0], x[1]), x[2]))}, {"fmax3", N(nir_fmax(b, nir_fmax(b, x[0], x[1]), x[2]))},
